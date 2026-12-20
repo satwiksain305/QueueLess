@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: queueless-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: python -m pip install pip==26.3.1 && python -m pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.12
+      - key: QUEUELESS_CORS_ORIGINS
+        sync: false
+      - key: QUEUELESS_SUPABASE_URL
+        sync: false
+      - key: QUEUELESS_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: QUEUELESS_DATABASE_URL
+        sync: false
+      - key: QUEUELESS_DATABASE_SSLROOTCERT
+        value: /etc/secrets/supabase-root-ca.crt

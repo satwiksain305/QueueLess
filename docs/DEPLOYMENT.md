@@ -1,0 +1,52 @@
+# Deploy QueueLess to a private test environment
+
+Deploy only after the maintainer authorizes the target projects. Use separate Supabase test and production projects. Keep public signup closed or otherwise scoped to the agreed pilot audience until enrolment, email delivery and recovery have been verified.
+
+## 1. Supabase
+
+1. In an approved test project, obtain the project URL and publishable key from the dashboard. Use asymmetric Auth signing keys and enable email confirmation. Set the Site URL to your exact Vercel HTTPS origin and the Auth redirect URL to that origin plus /login. Explicitly add any local development callback you need. Avoid wildcard production redirects.
+2. Keep the queueless schema out of Data API exposed schemas and disable Data API if unused. Create the restricted runtime role before applying the migrations. Follow the role setup in the README. Use separate runtime and migration credentials.
+3. Download the project database CA. Use direct PostgreSQL where IPv6 is reachable or the session pooler on port 5432 for IPv4. The app uses up to two connections per process. Account for migration connections and other workloads before raising the number of workers. [Supabase pool limits](https://supabase.com/docs/guides/database/connecting-to-postgres/pooling-and-limits)
+4. In a local backend .env, set QUEUELESS_MIGRATION_DATABASE_URL and QUEUELESS_DATABASE_SSLROOTCERT for the approved test project. Confirm the destination and recovery options. From the repository root:
+
+       Set-Location backend
+       .\.venv\Scripts\python.exe -m alembic current
+       .\.venv\Scripts\python.exe -m alembic upgrade head
+       .\.venv\Scripts\python.exe -m alembic current
+
+   Keep migration credentials out of the deployed API. Check revision 20261220_0003 after upgrade. Never use downgrade as a routine rollback. Confirm a backup or recovery path before changing a hosted database.
+
+## 2. Render API
+
+Use the root render.yaml as a starting point for a Python web service. Review plan and environment before creating the service. Deploy one Uvicorn worker on the host-provided port. Upload the database CA as a Render secret file named supabase-root-ca.crt. Configure the following settings:
+
+| Variable | Value |
+| --- | --- |
+| QUEUELESS_SUPABASE_URL | Exact Supabase HTTPS origin |
+| QUEUELESS_SUPABASE_PUBLISHABLE_KEY | Supabase publishable key |
+| QUEUELESS_DATABASE_URL | Restricted runtime PostgreSQL connection URI |
+| QUEUELESS_DATABASE_SSLROOTCERT | /etc/secrets/supabase-root-ca.crt |
+| QUEUELESS_CORS_ORIGINS | Exact Vercel HTTPS origin, plus explicitly approved origins if needed |
+
+With an asymmetric signing key, leave QUEUELESS_SUPABASE_JWT_SECRET unset. Confirm /api/health returns HTTP 200. This checks process liveness only. Use sign-in and a queue read to verify Auth, database access and migrations. API access logging is disabled in the blueprint. Review platform logs and avoid logging query strings, bearer headers or response bodies. Check whether the proxy preserves a trustworthy client IP for abuse limits. Never trust arbitrary forwarded headers from the public.
+
+## 3. Vercel frontend
+
+Set the project root to frontend and use the Vite preset, npm ci, npm run build and output directory dist. Set these public build-time values and redeploy when they change:
+
+| Variable | Value |
+| --- | --- |
+| VITE_SUPABASE_URL | Exact Supabase HTTPS origin |
+| VITE_SUPABASE_PUBLISHABLE_KEY | Supabase publishable key |
+| VITE_QUEUELESS_API_ORIGIN | Exact Render HTTPS origin without a trailing slash |
+
+The app calls Render directly over HTTPS in production. Vite proxies /api locally. The Vercel JSON serves the SPA for deep links and adds browser security headers. For custom API or Supabase domains, update connect-src and the relevant allowlists. Reload /app, /q/<code> and /cast/<code> directly and verify Auth redirects, API CORS, CSP and JSON payloads. Scan a queue QR from a separate phone on the deployed address.
+
+## Capacity and costs
+
+Render's free service can sleep after 15 idle minutes. Cold starts can delay the first API request. The blueprint uses free compute for staging, and an always-on service can cost money. Review its plan before a time-sensitive pilot. Vercel commercial use is subject to its plan terms. Supabase projects have connection and usage limits. An email provider, custom domain, backups or increased hosting limits can add costs. Confirm current allowances before approving resources.
+
+- [Render free service limitations](https://render.com/docs/free)
+- [Render pricing](https://render.com/pricing)
+- [Vercel pricing](https://vercel.com/pricing)
+- [Supabase pricing](https://supabase.com/pricing)
