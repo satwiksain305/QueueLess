@@ -1,5 +1,25 @@
 # Architecture
 
+## Request flow
+
+```mermaid
+flowchart TD
+  Web["Vercel · React and TypeScript"] --> Demo["Public demo · local memory only"]
+  Web --> Owner["Business workspace"]
+  Web --> Guest["Guest ticket"]
+  Web --> Cast["QueueCast"]
+  Owner <-->|Sign in and receive access token| Auth["Supabase Auth"]
+  Owner -->|Bearer token| API["Render · FastAPI"]
+  Guest -->|Public join and guest credentials| API
+  Cast -->|Poll public display code| API
+  API -->|Verify owner identity| Auth
+  API --> Engine["Queue engine · SQLAlchemy transactions"]
+  Engine -->|Restricted runtime role| DB[("Supabase PostgreSQL · private schema with RLS")]
+  Migrations["Alembic · migration role"] -->|Schema changes only| DB
+```
+
+Arrows show request paths. FastAPI returns public display fields to QueueCast and checks a guest credential before returning private ticket details. Owner signing keys can be cached. The browser never connects directly to the application tables.
+
 ## Runtime and boundaries
 
 Run Vite and FastAPI locally. QueueLess needs no local database or infrastructure. Use a hosted Supabase development project for PostgreSQL and Auth, and a separate hosted project for integration tests. Keep production data and identities separate. The deployment target is Vercel for the frontend and one Render FastAPI web service or equivalent. Start with one Uvicorn process and a small database pool.

@@ -1,4 +1,17 @@
-# Seven-day development roadmap
+# Project status and roadmap
+
+## Phase 9B · Project closure
+
+The functional MVP is deployed to [HTTPS staging](https://queueless-staging.vercel.app). Feature work is frozen. A broader release depends on the [pilot gates](PILOT.md).
+
+| Milestone | Outcome |
+| --- | --- |
+| 8A–8B | Connected Supabase Auth and PostgreSQL, applied three migrations and exercised core queue workflows. |
+| 8C | Deployed the frontend to Vercel and FastAPI to Render. |
+| 9A–9A.1 | Polished the portal and tickets, improved responsive sizing and verified the [staging release](DEPLOYMENT.md). |
+| 9B | Verified 34 deployed frontend source files against `3219821`. Added [portfolio materials](PORTFOLIO.md) and documented open checks. |
+
+## Original seven-day plan
 
 Phase 0 is the documentation checkpoint. Days 1–7 start after maintainer approval. Each day is an implementation slice with an acceptance gate. A failed gate carries forward as the next priority. The schedule targets a pilot candidate and does not commit to a public launch date.
 
