@@ -23,6 +23,8 @@ export function SiteLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const header = useRef<HTMLElement>(null);
   const location = useLocation();
+  const workspace =
+    /^\/app(?:\/|$)/.test(location.pathname) && location.pathname !== "/app/onboarding";
 
   useEffect(() => {
     if (location.hash) {
@@ -33,11 +35,14 @@ export function SiteLayout() {
       window.scrollTo(0, 0);
       document.getElementById("main-content")?.focus({ preventScroll: true });
     }
-    document.title =
-      location.pathname === "/demo"
+    document.title = workspace
+      ? "Business workspace | queueless."
+      : location.pathname === "/demo"
         ? "Queue demo | queueless."
         : "queueless. — Less waiting. More living.";
-  }, [location]);
+  }, [location, workspace]);
+
+  if (workspace) return <Outlet />;
 
   return (
     <>

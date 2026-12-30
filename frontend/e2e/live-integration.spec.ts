@@ -1,5 +1,16 @@
 ﻿import { expect, test } from "@playwright/test";
-import type { BrowserContext, Route } from "@playwright/test";
+import type { BrowserContext, Page, Route } from "@playwright/test";
+
+async function checkReflow(page: Page) {
+  const original = page.viewportSize();
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 840 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+  }
+  if (original) await page.setViewportSize(original);
+}
 
 test("a pending refresh respects the server retry delay", async ({ page }) => {
   await page.clock.install();
@@ -211,6 +222,10 @@ test("owner, two customers and QueueCast share a queue through the API contract"
     );
     const owner = await ownerContext.newPage();
     await owner.goto("/app");
+    await expect(owner.getByRole("heading", { name: "Start your first queue" })).toBeVisible();
+    await expect(owner.getByRole("switch", { name: "Dark mode" })).toHaveCount(1);
+    await owner.getByRole("switch", { name: "Dark mode" }).click();
+    await expect(owner.locator("html")).toHaveAttribute("data-theme", "dark");
     await owner.getByRole("link", { name: "Create queue" }).click();
     await owner.getByLabel("Queue name").fill(settings.name);
     await owner.getByLabel("Allow FlexTurn requests").check();
@@ -224,12 +239,18 @@ test("owner, two customers and QueueCast share a queue through the API contract"
       "href",
       baseURL + links.join_path,
     );
+    await checkReflow(owner);
 
     const customerOne = await (await newSession()).newPage();
     await customerOne.setViewportSize({ width: 320, height: 740 });
     await customerOne.goto(links.join_path);
     await customerOne.getByRole("button", { name: "Join or resume ticket" }).click();
     await expect(customerOne.getByText("Token 001")).toBeVisible();
+    await expect(customerOne.getByText("Head over now")).toBeVisible();
+    await expect(customerOne.getByText("Queue Pulse")).toBeVisible();
+    await customerOne.getByRole("switch", { name: "Dark mode" }).click();
+    await expect(customerOne.locator("html")).toHaveAttribute("data-theme", "dark");
+    await checkReflow(customerOne);
     expect(
       await customerOne.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(320);
@@ -247,6 +268,11 @@ test("owner, two customers and QueueCast share a queue through the API contract"
       return;
     }
     await customerOne.getByRole("button", { name: "Request a later turn" }).click();
+    await expect(customerOne.getByRole("dialog")).toContainText("keep your token");
+    await customerOne.keyboard.press("Escape");
+    await expect(customerOne.getByRole("dialog")).toHaveCount(0);
+    await customerOne.getByRole("button", { name: "Request a later turn" }).click();
+    await customerOne.getByRole("button", { name: "Send request" }).click();
     await expect(owner.getByRole("button", { name: "Approve FlexTurn" })).toBeVisible({
       timeout: 12000,
     });
@@ -266,10 +292,12 @@ test("owner, two customers and QueueCast share a queue through the API contract"
     const display = await (await newSession()).newPage();
     await display.goto(links.cast_path);
     await owner.getByRole("button", { name: "Call next" }).click();
-    await expect(display.getByRole("heading", { name: "Now serving · 002" })).toBeVisible({
+    await expect(display.getByRole("heading", { name: "Now serving 002" })).toBeVisible({
       timeout: 12000,
     });
+    await checkReflow(display);
     await expect(customerTwo.getByText("It’s your turn")).toBeVisible({ timeout: 12000 });
+    await expect(customerTwo.getByRole("alert")).toHaveText("Please head to the counter.");
     ownerOnline = false;
     await owner.getByRole("button", { name: "Refresh" }).click();
     await expect(owner.getByRole("alert")).toContainText("Updates may be stale");
@@ -278,7 +306,7 @@ test("owner, two customers and QueueCast share a queue through the API contract"
     await owner.getByRole("button", { name: "Start service" }).click();
     await owner.getByRole("button", { name: "Complete service" }).click();
     await expect(customerTwo.getByText("Service complete")).toBeVisible({ timeout: 12000 });
-    await expect(display.getByRole("heading", { name: "Now serving · —" })).toBeVisible({
+    await expect(display.getByRole("heading", { name: "Waiting for the next call" })).toBeVisible({
       timeout: 12000,
     });
     await owner.getByRole("link", { name: "Analytics" }).click();

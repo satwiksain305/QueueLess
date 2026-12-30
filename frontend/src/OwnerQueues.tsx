@@ -1,4 +1,17 @@
 ﻿import "./portal.css";
+import {
+  ArrowRight,
+  ChartNoAxesCombined,
+  Copy,
+  ExternalLink,
+  Monitor,
+  Pause,
+  Plus,
+  RefreshCw,
+  Settings2,
+  Store,
+  Users,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -13,7 +26,7 @@ import type {
 import { useSnapshot } from "./api/useSnapshot";
 import { useSession } from "./auth/SessionContext";
 import { SnapshotFeedback as Feedback } from "./SnapshotFeedback";
-import { ActionLink, Button, Card } from "./ui";
+import { ActionLink, Button, Card, Dialog, Status } from "./ui";
 
 function useCredential() {
   return useSession().session?.access_token;
@@ -80,33 +93,71 @@ function useCommand() {
 export function QueueListPage({ overview = false }: { overview?: boolean }) {
   const credential = useCredential();
   const { data, error, refresh } = useSnapshot<QueueSummary[]>("/queues", credential, 30000);
+  const open = data?.filter((queue) => queue.intake_status === "open").length;
   return (
     <>
       <Heading title={overview ? "Business overview" : "Queues"} />
       <div className="portal-actions">
-        <ActionLink to="/app/queues/new">Create queue</ActionLink>{" "}
+        <ActionLink to="/app/queues/new">
+          <Plus size={17} aria-hidden="true" /> Create queue
+        </ActionLink>{" "}
         <Button variant="secondary" onClick={refresh}>
           Refresh
         </Button>
       </div>
       <Feedback error={error} hasData={Boolean(data)} />
+      {overview && data && data.length > 0 && (
+        <div className="overview-grid">
+          <Card className="overview-stat">
+            <Store size={20} aria-hidden="true" />
+            <span>Open queues</span>
+            <strong>
+              {open} <small>of {data.length}</small>
+            </strong>
+          </Card>
+          <Card className="overview-stat">
+            <Pause size={20} aria-hidden="true" />
+            <span>Paused queues</span>
+            <strong>{data.filter((q) => q.intake_status === "paused").length}</strong>
+          </Card>
+          <Card className="overview-stat">
+            <ChartNoAxesCombined size={20} aria-hidden="true" />
+            <span>Service activity</span>
+            <Link to="/app/analytics">
+              View analytics <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </Card>
+        </div>
+      )}
       {data?.length === 0 && (
-        <Card className="settings-card">
-          <h2>No queues yet</h2>
-          <p>Create a queue to start receiving customers.</p>
+        <Card className="empty-card">
+          <h2>Start your first queue</h2>
+          <p>Choose a service time, then share a QR code so customers can join.</p>
         </Card>
       )}
       <div className="queue-grid">
         {data?.map((queue) => (
-          <Card className="settings-card" key={queue.queue_id}>
+          <Card className="queue-summary" key={queue.queue_id}>
+            <Status
+              tone={
+                queue.intake_status === "open"
+                  ? "active"
+                  : queue.intake_status === "paused"
+                    ? "warm"
+                    : "neutral"
+              }
+            >
+              {queue.intake_status}
+            </Status>
             <h2>
               <Link to={"/app/queues/" + queue.queue_id}>{queue.name}</Link>
             </h2>
             <p>
-              Intake {queue.intake_status} · {queue.default_service_minutes} min per turn
+              {queue.default_service_minutes} min per turn · FlexTurn{" "}
+              {queue.flexturn_enabled ? "on" : "off"}
             </p>
             <ActionLink variant="secondary" to={"/app/queues/" + queue.queue_id}>
-              Manage queue
+              Manage queue <ArrowRight size={16} aria-hidden="true" />
             </ActionLink>
           </Card>
         ))}
@@ -258,31 +309,37 @@ function QueueShare({ links }: { links: QueueSnapshot["links"] }) {
     };
   }, [url]);
   return (
-    <Card className="settings-card">
+    <Card className="share-panel">
       <h2>Share this queue</h2>
-      {qr && <img src={qr} alt="QR code for the public queue join link" width={232} height={232} />}
-      <p>
-        <a href={url} target="_blank" rel="noreferrer">
-          Open customer join page
-        </a>
-      </p>
+      <p>Customers can scan to join without an account.</p>
+      <div className="share-code">
+        {qr && (
+          <img src={qr} alt="QR code for the public queue join link" width={232} height={232} />
+        )}
+      </div>
       <Button
         variant="secondary"
-        onClick={() =>
-          void navigator.clipboard
-            .writeText(url)
-            .then(() => setStatus("Join link copied."))
-            .catch(() => setStatus("Copy the address from the customer join page."))
-        }
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(url);
+            setStatus("Join link copied.");
+          } catch {
+            setStatus("Open the customer page to copy its address.");
+          }
+        }}
       >
-        Copy join link
+        <Copy size={17} aria-hidden="true" /> Copy join link
       </Button>
       <p role="status">{status}</p>
+      <a href={url} target="_blank" rel="noreferrer">
+        Open customer join page <ExternalLink size={15} aria-hidden="true" />
+      </a>
       {["localhost", "127.0.0.1"].includes(location.hostname) && (
-        <p>A phone needs a deployed address or a reachable network address to open this link.</p>
+        <p>Use the HTTPS staging address to scan from a phone.</p>
       )}
-      <a href={links.cast_path} target="_blank" rel="noreferrer">
-        Open QueueCast
+      <a className="cast-link" href={links.cast_path} target="_blank" rel="noreferrer">
+        <Monitor size={18} aria-hidden="true" /> Open QueueCast{" "}
+        <ExternalLink size={15} aria-hidden="true" />
       </a>
     </Card>
   );
@@ -307,156 +364,236 @@ export function QueueManagePage() {
   const transition = (ticket: ServiceTicket, action: string) =>
     void act("/tickets/" + ticket.ticket_id + "/transition", { action });
   const active = data?.active_ticket;
+  const [confirm, setConfirm] = useState<"close" | ServiceTicket | null>(null);
+  const canClose = !active && data?.waiting_count === 0;
   return (
     <>
-      <Heading title={data?.name ?? "Manage queue"} />
+      <Heading title={data?.name ?? "Manage queue"}>
+        <Button variant="secondary" onClick={refresh}>
+          <RefreshCw size={16} aria-hidden="true" /> Refresh
+        </Button>
+      </Heading>
       <Feedback error={error} hasData={Boolean(data)} />
       {command.error && <p role="alert">{command.error}</p>}
-      <Button variant="secondary" onClick={refresh}>
-        Refresh
-      </Button>
       {data && (
         <>
-          <p>
-            Intake {data.intake_status} · {data.waiting_count} waiting
-          </p>
-          <div className="portal-actions">
-            <Button
-              disabled={disabled}
-              onClick={() =>
-                void act("/intake", {
-                  action:
-                    data.intake_status === "closed"
-                      ? "open"
-                      : data.intake_status === "paused"
-                        ? "resume"
-                        : "pause",
-                })
-              }
-            >
-              {data.intake_status === "closed"
-                ? "Open queue"
-                : data.intake_status === "paused"
-                  ? "Resume queue"
-                  : "Pause queue"}
-            </Button>{" "}
-            {data.intake_status !== "closed" && (
-              <Button
-                variant="secondary"
-                disabled={disabled || Boolean(active) || data.waiting_count > 0}
-                onClick={() => void act("/intake", { action: "close" })}
+          <div className="intake-strip">
+            <div>
+              <Status
+                tone={
+                  data.intake_status === "open"
+                    ? "active"
+                    : data.intake_status === "paused"
+                      ? "warm"
+                      : "neutral"
+                }
               >
-                Close queue
-              </Button>
-            )}{" "}
-            <ActionLink variant="secondary" to={"/app" + path + "/settings"}>
-              Queue settings
-            </ActionLink>
-          </div>
-          <Card className="settings-card">
-            <h2>Service counter</h2>
-            {active ? (
-              <>
-                <p>
-                  Token {active.token} · {active.status === "called" ? "Called" : "In service"}
-                </p>
+                Intake {data.intake_status} · {data.waiting_count} waiting
+              </Status>
+              {data.intake_status === "paused" && (
+                <p>New joins are paused. You can still serve waiting customers.</p>
+              )}
+              {data.intake_status === "closed" && <p>Open the queue to accept tickets.</p>}
+            </div>
+            <div className="portal-actions">
+              <Button
+                variant={data.intake_status === "open" ? "secondary" : "primary"}
+                disabled={disabled}
+                onClick={() =>
+                  void act("/intake", {
+                    action:
+                      data.intake_status === "closed"
+                        ? "open"
+                        : data.intake_status === "paused"
+                          ? "resume"
+                          : "pause",
+                  })
+                }
+              >
+                {data.intake_status === "closed"
+                  ? "Open queue"
+                  : data.intake_status === "paused"
+                    ? "Resume queue"
+                    : "Pause queue"}
+              </Button>{" "}
+              {data.intake_status !== "closed" && (
                 <Button
-                  disabled={disabled}
-                  onClick={() =>
-                    transition(active, active.status === "called" ? "start_service" : "complete")
-                  }
+                  variant="secondary"
+                  disabled={disabled || !canClose}
+                  onClick={() => setConfirm("close")}
                 >
-                  {active.status === "called" ? "Start service" : "Complete service"}
-                </Button>{" "}
-                {active.status === "called" && (
-                  <Button
-                    variant="secondary"
-                    disabled={disabled}
-                    onClick={() => transition(active, "mark_missed")}
-                  >
-                    Mark missed
-                  </Button>
-                )}
-              </>
-            ) : (
-              <Button
-                disabled={disabled || data.waiting_count === 0}
-                onClick={() => void act("/call-next")}
-              >
-                Call next
-              </Button>
-            )}
-          </Card>
-          <Card className="settings-card">
-            <h2>Waiting tickets</h2>
-            {!data.waiting_count && <p>No customers waiting.</p>}
-            <ul>
-              {data.waiting_tickets.items.map((ticket) => (
-                <li key={ticket.ticket_id}>
-                  <strong>Token {ticket.token}</strong>{" "}
-                  {ticket.flexturn?.status === "pending" && (
+                  Close queue
+                </Button>
+              )}{" "}
+              <ActionLink variant="secondary" to={"/app" + path + "/settings"}>
+                <Settings2 size={16} aria-hidden="true" /> Queue settings
+              </ActionLink>
+            </div>
+          </div>
+          <div className="manage-layout">
+            <div className="manage-main">
+              <Card className="now-serving-card">
+                <div>
+                  <h2>Service counter</h2>
+                  {active ? (
+                    <div className="counter-token">
+                      <strong>Token {active.token}</strong>
+                      <Status tone="active">
+                        {active.status === "called" ? "Called" : "In service"}
+                      </Status>
+                    </div>
+                  ) : (
+                    <p>
+                      {data.waiting_count ? "Ready for the next customer" : "Counter available"}
+                    </p>
+                  )}
+                </div>
+                <div className="serve-actions">
+                  {active ? (
                     <>
-                      <span>FlexTurn requested</span>{" "}
-                      {(["approve", "decline"] as const).map((decision) => (
+                      <Button
+                        disabled={disabled}
+                        onClick={() =>
+                          transition(
+                            active,
+                            active.status === "called" ? "start_service" : "complete",
+                          )
+                        }
+                      >
+                        {active.status === "called" ? "Start service" : "Complete service"}
+                      </Button>{" "}
+                      {active.status === "called" && (
                         <Button
-                          key={decision}
                           variant="secondary"
                           disabled={disabled}
-                          onClick={() =>
-                            void act("/flexturn/" + ticket.flexturn?.request_id + "/decision", {
-                              decision,
-                            })
-                          }
+                          onClick={() => setConfirm(active)}
                         >
-                          {decision === "approve" ? "Approve FlexTurn" : "Decline FlexTurn"}
+                          Mark missed
                         </Button>
-                      ))}
+                      )}
                     </>
-                  )}
-                  <Button
-                    variant="plain"
-                    disabled={disabled}
-                    onClick={() => transition(ticket, "cancel")}
-                  >
-                    Cancel {ticket.token}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            {offset > 0 && (
-              <Button variant="secondary" onClick={() => setOffset(Math.max(0, offset - 50))}>
-                Previous
-              </Button>
-            )}
-            {data.waiting_tickets.next_cursor !== null && (
-              <Button
-                variant="secondary"
-                onClick={() => setOffset(data.waiting_tickets.next_cursor ?? 0)}
-              >
-                Next
-              </Button>
-            )}
-          </Card>
-          {data.missed_tickets?.length > 0 && (
-            <Card className="settings-card">
-              <h2>Recently missed</h2>
-              <ul>
-                {data.missed_tickets.map((ticket) => (
-                  <li key={ticket.ticket_id}>
-                    Token {ticket.token}{" "}
+                  ) : (
                     <Button
-                      variant="secondary"
-                      disabled={disabled || data.intake_status === "closed"}
-                      onClick={() => transition(ticket, "recall")}
+                      disabled={disabled || data.waiting_count === 0}
+                      onClick={() => void act("/call-next")}
                     >
-                      Recall {ticket.token}
+                      Call next <ArrowRight size={16} aria-hidden="true" />
                     </Button>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-          <QueueShare links={data.links} />
+                  )}
+                </div>
+              </Card>
+              <Card className="waitlist-card">
+                <h2>
+                  Waiting tickets <span>{data.waiting_count}</span>
+                </h2>
+                {!data.waiting_count && (
+                  <div className="waiting-empty">
+                    <Users size={25} aria-hidden="true" />
+                    <p>No customers waiting.</p>
+                  </div>
+                )}
+                <ul>
+                  {data.waiting_tickets.items.map((ticket) => (
+                    <li key={ticket.ticket_id}>
+                      <strong>Token {ticket.token}</strong>{" "}
+                      {ticket.flexturn?.status === "pending" && (
+                        <div className="flex-decision">
+                          <span>FlexTurn requested. Approval moves this ticket to the back.</span>
+                          {(["approve", "decline"] as const).map((decision) => (
+                            <Button
+                              key={decision}
+                              variant={decision === "approve" ? "primary" : "secondary"}
+                              disabled={disabled}
+                              onClick={() =>
+                                void act("/flexturn/" + ticket.flexturn?.request_id + "/decision", {
+                                  decision,
+                                })
+                              }
+                            >
+                              {decision === "approve" ? "Approve FlexTurn" : "Decline FlexTurn"}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                      <Button
+                        variant="plain"
+                        disabled={disabled}
+                        onClick={() => transition(ticket, "cancel")}
+                      >
+                        Cancel {ticket.token}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                {offset > 0 && (
+                  <Button variant="secondary" onClick={() => setOffset(Math.max(0, offset - 50))}>
+                    Previous
+                  </Button>
+                )}
+                {data.waiting_tickets.next_cursor !== null && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => setOffset(data.waiting_tickets.next_cursor ?? 0)}
+                  >
+                    Next
+                  </Button>
+                )}
+              </Card>
+              {data.missed_tickets?.length > 0 && (
+                <Card className="waitlist-card">
+                  <h2>Recently missed</h2>
+                  <ul>
+                    {data.missed_tickets.map((ticket) => (
+                      <li key={ticket.ticket_id}>
+                        Token {ticket.token}{" "}
+                        <Button
+                          variant="secondary"
+                          disabled={disabled || data.intake_status === "closed"}
+                          onClick={() => transition(ticket, "recall")}
+                        >
+                          Recall {ticket.token}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
+            </div>
+            <QueueShare links={data.links} />
+          </div>
+          <Dialog
+            open={confirm !== null}
+            onClose={() => setConfirm(null)}
+            title={confirm === "close" ? "Close this queue?" : "Mark this turn missed?"}
+          >
+            <p>
+              {confirm === "close"
+                ? "Customers can join again when you reopen the queue."
+                : "The counter will be free. You can recall this ticket to the back of the line."}
+            </p>
+            <div className="dialog-actions">
+              <Button variant="secondary" onClick={() => setConfirm(null)}>
+                Go back
+              </Button>
+              <Button
+                disabled={
+                  disabled ||
+                  (confirm === "close"
+                    ? !canClose
+                    : !confirm ||
+                      active?.ticket_id !== confirm.ticket_id ||
+                      active.status !== "called")
+                }
+                onClick={() => {
+                  if (confirm === "close") void act("/intake", { action: "close" });
+                  else if (confirm) transition(confirm, "mark_missed");
+                  setConfirm(null);
+                }}
+              >
+                {confirm === "close" ? "Confirm close" : "Confirm missed turn"}
+              </Button>
+            </div>
+          </Dialog>
         </>
       )}
     </>
@@ -530,7 +667,7 @@ export function AnalyticsPage() {
       </Card>
       <Feedback error={error} hasData={Boolean(data)} />
       {data && (
-        <Card className="settings-card">
+        <Card className="settings-card analytics-summary">
           <dl>
             <dt>Tickets issued</dt>
             <dd>{data.issued_count}</dd>

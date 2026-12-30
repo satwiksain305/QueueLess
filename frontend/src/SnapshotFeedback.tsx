@@ -18,8 +18,16 @@ export function SnapshotFeedback({
   const message = failure || (error && (hasData ? "Updates may be stale. " : "") + error);
   return (
     <>
-      {message && <p role="alert">{message}</p>}
-      {!hasData && !error && <p role="status">{loading}</p>}
+      {message && (
+        <p className="snapshot-warning" role="alert">
+          {message}
+        </p>
+      )}
+      {!hasData && !error && (
+        <p className="snapshot-loading" role="status">
+          {loading}
+        </p>
+      )}
       {error && refresh && (
         <Button variant="secondary" onClick={refresh}>
           Retry

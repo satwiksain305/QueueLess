@@ -19,6 +19,7 @@ import { createBusiness, updateBusiness } from "./api/owner";
 import { supabase } from "./auth/client";
 import { useSession } from "./auth/SessionContext";
 import { Button, Card, Field, Status } from "./ui";
+import { ThemeControl } from "./theme";
 
 export function AuthPage({ register = false }: { register?: boolean }) {
   const navigate = useNavigate();
@@ -130,6 +131,9 @@ export function AuthPage({ register = false }: { register?: boolean }) {
           )}
         </p>
         <p className="auth-switch">
+          <Link to="/demo">Try the demo without an account</Link>
+        </p>
+        <p className="auth-switch">
           {register ? "Already have an account?" : "New to QueueLess?"}{" "}
           <Link to={register ? "/login" : "/register"}>
             {register ? "Sign in" : "Create an account"}
@@ -209,7 +213,7 @@ export function PortalShell() {
             {menu ? <X size={19} /> : <LayoutDashboard size={19} />}
           </Button>
           <span>{businessName}</span>
-          <span className="topbar-user">{businessName.slice(0, 1)}</span>
+          <ThemeControl />
         </header>
         <main id="main-content" className="portal-content" tabIndex={-1}>
           <Outlet />
