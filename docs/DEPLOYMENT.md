@@ -18,6 +18,8 @@ Deploy only after the maintainer authorizes the target projects. Use separate Su
 
 ## 2. Render API
 
+For Phase 8C, the selected development project already has revision `20261220_0003`. Use the existing runtime role and preserve QueueLess Cafe. The verified local CA file is `backend/certs/prod-ca-2021.crt`. Upload its contents as the Render secret file `supabase-root-ca.crt` to match the path in the blueprint.
+
 Use the root render.yaml as a starting point for a Python web service. Review plan and environment before creating the service. Deploy one Uvicorn worker on the host-provided port. Upload the database CA as a Render secret file named supabase-root-ca.crt. Configure the following settings:
 
 | Variable | Value |
@@ -41,6 +43,21 @@ Set the project root to frontend and use the Vite preset, npm ci, npm run build 
 | VITE_QUEUELESS_API_ORIGIN | Exact Render HTTPS origin without a trailing slash |
 
 The app calls Render directly over HTTPS in production. Vite proxies /api locally. The Vercel JSON serves the SPA for deep links and adds browser security headers. For custom API or Supabase domains, update connect-src and the relevant allowlists. Reload /app, /q/<code> and /cast/<code> directly and verify Auth redirects, API CORS, CSP and JSON payloads. Scan a queue QR from a separate phone on the deployed address.
+
+## Staging and rollback
+
+The staging project is `queueless-staging` on Vercel. The verified source commit is `ec88556`. The Vercel project expects `frontend` as its root. Preserve that prefix when uploading files directly so that the deployment contains `frontend/vercel.json` and `frontend/package.json`.
+
+| Service | HTTPS origin | Verification |
+| --- | --- | --- |
+| Vercel | https://queueless-staging.vercel.app | Deployment `dpl_5dy3anc5nYPhK53GkDkHoZ8NjX8P` served the SPA and security headers. An anonymous dashboard visit redirected to login. |
+| Render | https://queueless-api-gld2.onrender.com | Health, public café and QueueCast returned 200 after runtime credential rotation. CORS allowed the staging origin and rejected an unrelated origin. Anonymous owner access returned 401. |
+
+An isolated Chromium customer joined QueueLess Cafe on staging. QueueCast showed the new token, the ticket survived a reload and two successive polling intervals measured 4.83 and 4.87 seconds. Cancelling that test ticket returned QueueCast to idle. No browser errors were observed in this flow.
+
+The owner confirmed sign-in and the queue management screen on staging, including open intake, zero waiting tickets and the QR image. The separate email confirmation callback at `https://queueless-staging.vercel.app/login`, second real owner check and physical QR scan remain pilot checks.
+
+For a failed preview, return to the last verified preview URL. For an assigned Vercel domain, use the previous working deployment from the project's Deployments tab. In Render, select **Rollback** for a known-good deploy in the service's Events tab. On the first deployment there is no earlier release to restore. Suspend the failing service until a corrected build is available. Recheck CORS, Auth redirects, health and a queue read after recovery. Preserve the existing database and migration history.
 
 ## Capacity and costs
 
