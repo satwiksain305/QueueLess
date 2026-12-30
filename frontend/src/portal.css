@@ -195,7 +195,7 @@
   padding: 0.65rem;
 }
 .portal-content {
-  width: min(100%, 1280px);
+  width: min(100%, 1504px);
   margin: 0 auto;
   padding: clamp(1.2rem, 3vw, 2.4rem);
 }

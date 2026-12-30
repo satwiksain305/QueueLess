@@ -86,6 +86,18 @@ test("mobile navigation and FAQ work by keyboard and the page reflows at 320 px"
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 });
 
+test("landing content fits phones and uses the available desktop width", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".hero").waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 390, 768, 821, 1024, 1366, 1920]) {
+    await page.setViewportSize({ width, height: 840 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const hero = await page.locator(".hero").boundingBox();
+    expect(hero!.width).toBeGreaterThanOrEqual(Math.min(width - 64, 1440));
+  }
+});
+
 test("the horizontal switch defaults to light and saves explicit choices", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");

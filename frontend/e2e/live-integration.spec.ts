@@ -338,8 +338,10 @@ test("registration asks for email confirmation and sign-in routes a new owner to
       }};`,
     }),
   );
+  let warmingUp = true;
   await page.route("**/api/v1/auth/session", (route) => {
     expect(route.request().headers().authorization).toBe("Bearer fixture-token");
+    if (warmingUp) return route.fulfill({ status: 502 });
     return route.fulfill({
       json: { owner: { id: "fixture-owner", email: "owner@example.test" }, business: null },
     });
@@ -353,5 +355,8 @@ test("registration asks for email confirmation and sign-in routes a new owner to
   await page.getByLabel("Work email").fill("owner@example.test");
   await page.getByLabel("Password").fill("fixture-password-only");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("temporarily unavailable");
+  warmingUp = false;
+  await page.getByRole("button", { name: "Retry" }).click();
   await expect(page).toHaveURL(/\/app\/onboarding$/);
 });

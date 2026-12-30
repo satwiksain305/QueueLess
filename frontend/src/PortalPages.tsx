@@ -60,8 +60,8 @@ export function AuthPage({ register = false }: { register?: boolean }) {
       } else if (register && !response.data.session) {
         setMessage("Check your email to confirm the account, then return here to sign in.");
       } else if (response.data.session) {
-        const owner = await auth.loadOwner(response.data.session);
-        navigate(owner.business ? "/app" : "/app/onboarding");
+        // RequireOwner handles onboarding and lets a slow API retry without another sign-in.
+        navigate("/app");
       }
     } catch (cause) {
       setError(
