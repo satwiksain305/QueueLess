@@ -65,6 +65,26 @@ Mobile Lighthouse 12.8.2 measured 98 performance and 100 accessibility on the ea
 
 For a failed preview, return to the last verified preview URL. For an assigned Vercel domain, use the previous working deployment from the project's Deployments tab. In Render, select **Rollback** for a known-good deploy in the service's Events tab. On the first deployment there is no earlier release to restore. Suspend the failing service until a corrected build is available. Recheck CORS, Auth redirects, health and a queue read after recovery. Preserve the existing database and migration history.
 
+### Phase 9A.1 · Staging verification
+
+Vercel served `3219821` as `dpl_7f45ohdRCusuf16x9YTfbZKnMpQU` on queueless-staging.vercel.app. For rollback restore `dpl_AWBX7J9UacQbBKjWtpRDwXeUW4ym` on that project. No backend or schema change.
+
+Mobile Lighthouse 12.8.2 on the staging landing page, same headless Chromium settings, times in milliseconds.
+
+| Run | Performance | Accessibility | Largest contentful paint | Total blocking time | Style and layout |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before fixes | 83 | 100 | 1432 | 655 | 1807 |
+| Released 1 | 94 | 100 | 2268 | 187 | 610 |
+| Released 2 | 99 | 100 | 1680 | 111 | 381 |
+| Released 3 | 95 | 100 | 1800 | 222 | 610 |
+| Released median | 95 | 100 | 1800 | 187 | 610 |
+
+Preloading both existing fonts reduced initial layout passes from four to two in a Chromium comparison. Blocking fell while the largest paint took longer. The original 98 was a single run. Timing variation prevents attributing the entire earlier drop to one code change.
+
+Build, formatting, 11 Vitest and 13 Playwright tests passed. Staging passed demo joining, anonymous login redirect and seven landing widths from 320 to 1920 pixels without horizontal overflow. The owner confirmed signed-in dashboard and controls. QueueLess Cafe QueueCast returned HTTP 200 twice after release (1415 and 1262 ms), with no page errors.
+
+During an earlier login outage, Render health returned 502, then 200 after 16.46 seconds, then 200 after 0.45 seconds. This exceeds the 12-second client timeout on a slow start and is consistent with a service waking up. The original QueueCast timeout remains unattributed. QueueCast already backs off and retries. Successful authentication now uses the workspace retry screen if the profile request fails. Physical QR scanning and a second real owner's isolation check remain open for the pilot.
+
 ## Capacity and costs
 
 Render's free service can sleep after 15 idle minutes. Cold starts can delay the first API request. The blueprint uses free compute for staging, and an always-on service can cost money. Review its plan before a time-sensitive pilot. Vercel commercial use is subject to its plan terms. Supabase projects have connection and usage limits. An email provider, custom domain, backups or increased hosting limits can add costs. Confirm current allowances before approving resources.
