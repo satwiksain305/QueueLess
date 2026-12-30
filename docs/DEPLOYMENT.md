@@ -46,7 +46,7 @@ The app calls Render directly over HTTPS in production. Vite proxies /api locall
 
 ## Staging and rollback
 
-The staging project is `queueless-staging` on Vercel. The verified source commit is `ec88556`. The Vercel project expects `frontend` as its root. Preserve that prefix when uploading files directly so that the deployment contains `frontend/vercel.json` and `frontend/package.json`.
+The staging project is `queueless-staging` on Vercel. The Phase 8C source commit was `ec88556`. The Vercel project expects `frontend` as its root. Preserve that prefix when uploading files directly so that the deployment contains `frontend/vercel.json` and `frontend/package.json`.
 
 | Service | HTTPS origin | Verification |
 | --- | --- | --- |
@@ -56,6 +56,12 @@ The staging project is `queueless-staging` on Vercel. The verified source commit
 An isolated Chromium customer joined QueueLess Cafe on staging. QueueCast showed the new token, the ticket survived a reload and two successive polling intervals measured 4.83 and 4.87 seconds. Cancelling that test ticket returned QueueCast to idle. No browser errors were observed in this flow.
 
 The owner confirmed sign-in and the queue management screen on staging, including open intake, zero waiting tickets and the QR image. The separate email confirmation callback at `https://queueless-staging.vercel.app/login`, second real owner check and physical QR scan remain pilot checks.
+
+Phase 9A deployed `1358b2e` as `dpl_AWBX7J9UacQbBKjWtpRDwXeUW4ym`. The rollback branch `codex/phase-9a-baseline` points to `7ff978e`, which includes the Phase 8C deployment record. The previous Vercel deployment is `dpl_5dy3anc5nYPhK53GkDkHoZ8NjX8P`. The backend and database schema stayed unchanged.
+
+The production build, formatting, 11 Vitest tests and 12 Playwright tests passed. The released site passed the public demo, login redirect, QueueCast and customer ticket checks. The first QueueCast check timed out. A retry succeeded after the API responded. A single test ticket polled, survived a dark-mode reload and was cancelled. The café remained open with no waiting customers. The updated signed-in dashboard was checked with the local browser fixture.
+
+Mobile Lighthouse 12.8.2 measured 98 performance and 100 accessibility on the earlier staging landing page. The new release scored 92, 87 and 87 for performance and 100 for accessibility on all three runs. Largest contentful paint remained around 1.4 seconds. Total blocking time rose from 112 ms to 333–506 ms. Investigate layout work before the pilot.
 
 For a failed preview, return to the last verified preview URL. For an assigned Vercel domain, use the previous working deployment from the project's Deployments tab. In Render, select **Rollback** for a known-good deploy in the service's Events tab. On the first deployment there is no earlier release to restore. Suspend the failing service until a corrected build is available. Recheck CORS, Auth redirects, health and a queue read after recovery. Preserve the existing database and migration history.
 
