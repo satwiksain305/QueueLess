@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import HTTPException
@@ -181,6 +182,35 @@ def test_postgres_queue_lifecycle(postgres_api):
     assert cast["upcoming_tokens"] == ["003", "001"]
     assert keyed("POST", route, {"action": "complete"}).status_code == 200
     assert client.get(prefix + owner_path + "/events").json()["items"]
+
+    assert keyed("POST", owner_path + "/intake", {"action": "resume"}).status_code == 200
+    missed = keyed("POST", owner_path + "/call-next").json()
+    assert missed["token"] == "003"
+    missed_route = owner_path + "/tickets/" + missed["ticket_id"] + "/transition"
+    assert keyed("POST", missed_route, {"action": "mark_missed"}).status_code == 200
+    assert keyed("POST", missed_route, {"action": "recall"}).status_code == 200
+    recalled = client.get(prefix + owner_path).json()["waiting_tickets"]["items"]
+    assert [item["token"] for item in recalled] == ["001", "003"]
+    assert recalled[1]["ticket_id"] == missed["ticket_id"]
+    assert recalled[1]["called_at"] is None
+    assert keyed("POST", missed_route, {"action": "recall"}).status_code == 409
+
+    snapshot = client.get(
+        prefix + ticket_path, headers={"Authorization": f"Bearer {credentials[index]}"}
+    ).json()
+    assert snapshot["people_ahead"] == 0
+    assert snapshot["smart_arrival"]["mode"] == "head_over_now"
+    joined = datetime.fromisoformat(snapshot["joined_at"])
+    local_date = joined.astimezone(ZoneInfo(snapshot["timezone"])).date().isoformat()
+    analytics = client.get(
+        prefix + "/analytics",
+        params={"from": local_date, "to": local_date, "queue_id": queue["queue_id"]},
+    ).json()
+    assert analytics["issued_count"] == 3
+    assert analytics["customers_served"] == 1
+    assert analytics["called_sample_count"] == 2
+    assert analytics["completion_rate"] == pytest.approx(1 / 3)
+    assert float(analytics["average_service_seconds"]) >= 0
 
     app.dependency_overrides[get_current_owner] = lambda: VerifiedOwner(uuid4(), None, uuid4())
     try:

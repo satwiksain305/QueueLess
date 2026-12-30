@@ -1,5 +1,15 @@
 # Real-user pilot checklist
 
+## Phone QR check on HTTPS staging
+
+1. Sign in on the laptop at the staging address. Open the demo queue, select **Open queue** if closed and scroll to **Share this queue**.
+2. Scan the QR with the phone camera. Check that the link uses the staging HTTPS host and the public `/q/` path. Localhost and plain HTTP over Wi-Fi can prevent ticket creation because the browser requires a secure context for `crypto.randomUUID()`.
+3. Tap **Join or resume ticket**. Record the token and reload the same tab. Confirm the same ticket returns. Keep that tab visible for turn alerts.
+4. Open **QueueCast** on the laptop. Select **Call next** in the owner view. Check the phone's turn alert and public token after polling. Select **Start service** and **Complete service** and verify the final state on the phone.
+5. Repeat with a second phone to check position changes and FlexTurn. Check that an unrelated browser cannot open the first phone's private ticket.
+
+## Pilot gates
+
 - [ ] Pick one business, one counter and a short test window. Assign a staff lead, a support contact and a fallback paper queue.
 - [ ] Verify email delivery, registration, sign-in, sign-out, password recovery procedure and a second owner's isolation on staging.
 - [ ] Apply the approved migrations and verify restricted grants, RLS, concurrent joins, replayed joins and the one-slot rule on the dedicated test project.
