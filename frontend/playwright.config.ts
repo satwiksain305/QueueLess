@@ -18,7 +18,12 @@ export default defineConfig({
     },
     {
       command: `npm run dev -- --port ${frontendPort}`,
-      env: { QUEUELESS_API_TARGET: backendUrl },
+      env: {
+        QUEUELESS_API_TARGET: backendUrl,
+        VITE_QUEUELESS_API_ORIGIN: "",
+        VITE_SUPABASE_URL: "",
+        VITE_SUPABASE_PUBLISHABLE_KEY: "",
+      },
       url: frontendUrl,
     },
   ],

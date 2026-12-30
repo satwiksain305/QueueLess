@@ -1,11 +1,13 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { APIError, request } from "./client";
 
 type Interval<T> = number | ((data: T) => number);
 
 export function useSnapshot<T>(path: string, credential?: string, interval: Interval<T> = 4000) {
-  const [snapshot, setSnapshot] = useState<{ path: string; data?: T; error: string }>({
-    path,
+  // An opaque scope prevents a previous session's data from appearing at the same URL.
+  const scope = useMemo(() => ({}), [path, credential]);
+  const [snapshot, setSnapshot] = useState<{ scope: object; data?: T; error: string }>({
+    scope,
     error: "",
   });
   const update = useRef(() => {});
@@ -36,15 +38,15 @@ export function useSnapshot<T>(path: string, credential?: string, interval: Inte
       try {
         const data = await request<T>(path, { credential, signal: controller.signal });
         if (controller.signal.aborted) return;
-        setSnapshot({ path, data, error: "" });
+        setSnapshot({ scope, data, error: "" });
         failures = 0;
         delay = typeof interval === "function" ? interval(data) : interval;
       } catch (error) {
         if (controller.signal.aborted) return;
         blocked = error instanceof APIError && [401, 403, 404, 422].includes(error.status);
         setSnapshot((previous) => ({
-          path,
-          data: !blocked && previous.path === path ? previous.data : undefined,
+          scope,
+          data: !blocked && previous.scope === scope ? previous.data : undefined,
           error: error instanceof Error ? error.message : "Connection interrupted.",
         }));
         delay = Math.min(60000, 4000 * 2 ** ++failures);
@@ -55,7 +57,8 @@ export function useSnapshot<T>(path: string, credential?: string, interval: Inte
       } finally {
         busy = false;
         if (!controller.signal.aborted && !blocked && navigator.onLine && !document.hidden) {
-          if (pending || delay > 0) timer = window.setTimeout(poll, pending ? 0 : delay);
+          const immediate = pending && failures === 0;
+          if (immediate || delay > 0) timer = window.setTimeout(poll, immediate ? 0 : delay);
         }
         pending = false;
       }
@@ -64,8 +67,8 @@ export function useSnapshot<T>(path: string, credential?: string, interval: Inte
     function offline() {
       window.clearTimeout(timer);
       setSnapshot((previous) => ({
-        path,
-        data: previous.path === path ? previous.data : undefined,
+        scope,
+        data: previous.scope === scope ? previous.data : undefined,
         error: "Offline. Showing the last update.",
       }));
     }
@@ -90,9 +93,9 @@ export function useSnapshot<T>(path: string, credential?: string, interval: Inte
       document.removeEventListener("visibilitychange", wake);
       update.current = () => {};
     };
-  }, [path, credential, interval]);
+  }, [scope, path, credential, interval]);
 
-  return snapshot.path === path
+  return snapshot.scope === scope
     ? { data: snapshot.data, error: snapshot.error, refresh }
     : { data: undefined, error: "", refresh };
 }

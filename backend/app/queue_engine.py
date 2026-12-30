@@ -1,10 +1,12 @@
 from datetime import UTC, datetime, timedelta
 from statistics import median
+from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
-from app.db.models import FlexTurnRequest, QueueEvent, Ticket
+from app.db.models import FlexTurnRequest, Queue, QueueEvent, Ticket
 
 ACTIVE = ("waiting", "called", "in_service")
 SLOT = ("called", "in_service")
@@ -22,11 +24,11 @@ def waiting(db, queue):
     )
 
 
-def slot(db, queue):
+def slot(db: Session, queue: Queue) -> Ticket | None:
     return db.scalar(select(Ticket).where(Ticket.queue_id == queue.id, Ticket.status.in_(SLOT)))
 
 
-def move_to_tail(queue, ticket):
+def move_to_tail(queue: Queue, ticket: Ticket) -> None:
     ticket.service_position = queue.next_position
     queue.next_position += 1
 
@@ -99,7 +101,17 @@ def transition(db, queue, ticket, action, now, actor, actor_id):
     event(db, queue, kind, actor, actor_id, ticket, action=action)
 
 
-def estimate(now: datetime, ahead, active, oldest, freed, samples, default, buffer, intake):
+def estimate(
+    now: datetime,
+    ahead: int | None,
+    active: Ticket | None,
+    oldest: datetime | None,
+    freed: datetime | None,
+    samples: list[float],
+    default: int,
+    buffer: int,
+    intake: str,
+) -> tuple[str, dict[str, object]]:
     duration = max(1, median(samples)) if len(samples) >= 3 else default
     started = (active.service_started_at or active.called_at) if active else None
     elapsed = max(0, (now - started).total_seconds()) if started else 0
@@ -118,7 +130,7 @@ def estimate(now: datetime, ahead, active, oldest, freed, samples, default, buff
         if duration < default * 0.8
         else "moving_steadily"
     )
-    result = dict(
+    result: dict[str, object] = dict(
         mode="unavailable", window_start=None, window_end=None, estimated_wait_seconds=None
     )
     if ahead is None or delayed or intake != "open":
@@ -136,3 +148,65 @@ def estimate(now: datetime, ahead, active, oldest, freed, samples, default, buff
             mode="window", window_start=max(now, end - timedelta(minutes=5)), window_end=end
         )
     return pulse, result
+
+
+def allocation_for_join(db: Session, queue: Queue, customer_id: UUID, instant: datetime) -> Ticket:
+    """Allocate under the caller's queue lock, after checking for a replay or active ticket."""
+    active_count = db.scalar(
+        select(func.count())
+        .select_from(Ticket)
+        .where(Ticket.queue_id == queue.id, Ticket.status.in_(ACTIVE))
+    )
+    if active_count >= 200:
+        conflict("queue_full")
+    ticket = Ticket(
+        queue_id=queue.id,
+        customer_session_id=customer_id,
+        token_number=queue.next_token,
+        joined_at=instant,
+        status="waiting",
+    )
+    queue.next_token += 1
+    move_to_tail(queue, ticket)
+    return ticket
+
+
+def waiting_metrics(db: Session, ticket: Ticket) -> tuple[int | None, datetime | None]:
+    # The oldest arrival covers the whole line, including customers moved by FlexTurn.
+    count_ahead = func.count().filter(Ticket.service_position < ticket.service_position)
+    ahead, oldest = db.execute(
+        select(count_ahead, func.min(Ticket.joined_at)).where(
+            Ticket.queue_id == ticket.queue_id, Ticket.status == "waiting"
+        )
+    ).one()
+    return (ahead if ticket.status == "waiting" else None), oldest
+
+
+def ticket_guidance(
+    db: Session, queue: Queue, ticket: Ticket, instant: datetime
+) -> tuple[int | None, Ticket | None, str, dict[str, object]]:
+    ahead, oldest = waiting_metrics(db, ticket)
+    samples = db.execute(
+        select(Ticket.ended_at, Ticket.service_started_at)
+        .where(
+            Ticket.queue_id == queue.id,
+            Ticket.status == "completed",
+            Ticket.ended_at >= instant - timedelta(days=7),
+        )
+        .order_by(Ticket.ended_at.desc(), Ticket.id)
+        .limit(10)
+    ).all()
+
+    active = slot(db, queue)
+    pulse, smart = estimate(
+        instant,
+        ahead,
+        active,
+        oldest,
+        queue.slot_freed_at,
+        [(end - start).total_seconds() for end, start in samples],
+        queue.default_service_minutes * 60,
+        queue.arrival_buffer_minutes * 60,
+        queue.intake_status,
+    )
+    return ahead, active, pulse, smart

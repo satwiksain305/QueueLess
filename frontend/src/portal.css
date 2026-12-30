@@ -865,6 +865,7 @@
   }
   .portal-sidebar {
     position: fixed;
+    visibility: hidden;
     left: 0;
     top: 0;
     width: min(82vw, 280px);
@@ -873,6 +874,7 @@
     box-shadow: 12px 0 32px #0002;
   }
   .portal-sidebar--open {
+    visibility: visible;
     transform: translateX(0);
   }
   .portal-menu-toggle {
@@ -1000,4 +1002,51 @@
 
 .portal-content .settings-card li + li {
   margin-top: 0.6rem;
+}
+
+.portal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-block: 1rem;
+}
+
+.queue-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+
+.queue-grid .settings-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.live-token {
+  font-size: clamp(1.75rem, 6vw, 2.75rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-turn-alert {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface-secondary);
+  font-weight: 800;
+}
+
+.live-cast header {
+  flex-wrap: wrap;
+}
+
+.live-cast h1 {
+  overflow-wrap: anywhere;
+}
+
+.live-cast .cast-content section h2 span {
+  display: block;
+  font-size: clamp(3rem, 13vw, 10rem);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }

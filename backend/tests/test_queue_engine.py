@@ -1,15 +1,53 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
 
+from app.db.models import Queue, Ticket
 from app.db.session import get_engine, get_session_factory
 from app.main import create_app
-from app.queue_engine import estimate
+from app.queue_engine import allocation_for_join, estimate, waiting_metrics
 from app.security.auth import VerifiedOwner, get_current_owner
+
+
+@pytest.mark.parametrize(
+    ("status", "count", "expected"),
+    [("waiting", 0, 0), ("waiting", 3, 3), ("called", 3, None)],
+)
+def test_waiting_metrics_uses_one_scoped_aggregate(status, count, expected):
+    db = Mock()
+    oldest = datetime.now(UTC)
+    db.execute.return_value.one.return_value = (count, oldest)
+    ticket = Ticket(queue_id=uuid4(), status=status, service_position=7)
+    assert waiting_metrics(db, ticket) == (expected, oldest)
+    db.execute.assert_called_once()
+    query = db.execute.call_args.args[0].compile(dialect=postgresql.dialect())
+    assert "FILTER (WHERE" in str(query)
+    assert "min(" in str(query)
+    assert set(query.params.values()) == {ticket.queue_id, "waiting", 7}
+
+
+def test_join_allocates_independent_token_and_position_only_below_capacity():
+    db = Mock()
+    queue = Queue(id=uuid4(), next_token=5, next_position=9)
+    db.scalar.return_value = 199
+    customer = uuid4()
+    instant = datetime.now(UTC)
+    ticket = allocation_for_join(db, queue, customer, instant)
+    assert (ticket.token_number, ticket.service_position) == (5, 9)
+    assert ticket.customer_session_id == customer
+    assert ticket.queue_id == queue.id
+    db.scalar.return_value = 200
+    with pytest.raises(HTTPException) as exc:
+        allocation_for_join(db, queue, uuid4(), instant)
+    assert exc.value.status_code == 409
+    assert (queue.next_token, queue.next_position) == (6, 10)
 
 
 def test_estimate_uses_observed_duration_and_early_buffer():

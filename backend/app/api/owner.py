@@ -25,6 +25,25 @@ from app.security.auth import VerifiedOwner, get_current_owner
 router = APIRouter(prefix="/v1", tags=["owner"])
 
 
+def owner_business(db: Session, owner: VerifiedOwner) -> Business | None:
+    return db.scalar(select(Business).where(Business.owner_id == owner.id))
+
+
+def queue_view(queue: Queue) -> QueueView:
+    return QueueView(
+        queue_id=queue.id,
+        name=queue.name,
+        join_code=queue.join_code,
+        cast_code=queue.cast_code,
+        intake_status=queue.intake_status,
+        default_service_minutes=queue.default_service_minutes,
+        arrival_buffer_minutes=queue.arrival_buffer_minutes,
+        flexturn_enabled=queue.flexturn_enabled,
+        queue_version=queue.version,
+        created_at=queue.created_at,
+    )
+
+
 def ensure_profile(db: Session, owner: VerifiedOwner) -> None:
     db.execute(
         pg_insert(OwnerProfile)
@@ -39,7 +58,7 @@ def owner_session(
     db: Session = Depends(get_owner_db, scope="function"),
 ) -> OwnerSessionView:
     ensure_profile(db, owner)
-    business = db.scalar(select(Business).where(Business.owner_id == owner.id))
+    business = owner_business(db, owner)
     return OwnerSessionView(
         owner=OwnerView(id=owner.id, email=owner.email),
         business=BusinessView.model_validate(business) if business is not None else None,
@@ -78,7 +97,7 @@ def get_business(
     owner: VerifiedOwner = Depends(get_current_owner),
     db: Session = Depends(get_owner_db, scope="function"),
 ) -> BusinessView:
-    business = db.scalar(select(Business).where(Business.owner_id == owner.id))
+    business = owner_business(db, owner)
     if business is None:
         raise HTTPException(status_code=404, detail="Business not found.")
     return BusinessView.model_validate(business)
@@ -96,7 +115,7 @@ def update_business(
         raise HTTPException(
             status_code=422, detail="Provide at least one business setting."
         ) from exc
-    business = db.scalar(select(Business).where(Business.owner_id == owner.id))
+    business = owner_business(db, owner)
     if business is None:
         raise HTTPException(status_code=404, detail="Business not found.")
     for key, value in changes.items():
@@ -156,7 +175,7 @@ def create_queue(
             )
         return QueueView.model_validate(previous.result_body)
 
-    business = db.scalar(select(Business).where(Business.owner_id == owner.id))
+    business = owner_business(db, owner)
     if business is None:
         raise HTTPException(status_code=404, detail="Business not found.")
     queue = Queue(
@@ -192,18 +211,7 @@ def create_queue(
         raise HTTPException(
             status_code=503, detail="Queue creation is temporarily unavailable."
         ) from exc
-    result = QueueView(
-        queue_id=queue.id,
-        name=queue.name,
-        join_code=queue.join_code,
-        cast_code=queue.cast_code,
-        intake_status=queue.intake_status,
-        default_service_minutes=queue.default_service_minutes,
-        arrival_buffer_minutes=queue.arrival_buffer_minutes,
-        flexturn_enabled=queue.flexturn_enabled,
-        queue_version=queue.version,
-        created_at=queue.created_at,
-    )
+    result = queue_view(queue)
     receipt = db.get(IdempotencyKey, inserted)
     if receipt is None:
         raise HTTPException(status_code=503, detail="Queue request receipt could not be saved.")
@@ -224,18 +232,4 @@ def list_queues(
         .limit(100)
     )
     queues = db.scalars(statement).all()
-    return [
-        QueueView(
-            queue_id=queue.id,
-            name=queue.name,
-            join_code=queue.join_code,
-            cast_code=queue.cast_code,
-            intake_status=queue.intake_status,
-            default_service_minutes=queue.default_service_minutes,
-            arrival_buffer_minutes=queue.arrival_buffer_minutes,
-            flexturn_enabled=queue.flexturn_enabled,
-            queue_version=queue.version,
-            created_at=queue.created_at,
-        )
-        for queue in queues
-    ]
+    return [queue_view(queue) for queue in queues]

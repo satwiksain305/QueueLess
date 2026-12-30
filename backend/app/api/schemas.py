@@ -1,13 +1,13 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-class BusinessCreate(BaseModel):
+class NamedRecord(BaseModel):
     name: str = Field(min_length=1, max_length=80)
-    timezone: str = Field(default="Asia/Kolkata", min_length=1, max_length=100)
 
     @field_validator("name", mode="before")
     @classmethod
@@ -17,6 +17,10 @@ class BusinessCreate(BaseModel):
             if not value:
                 raise ValueError("Name must contain at least one non-space character.")
         return value
+
+
+class BusinessCreate(NamedRecord):
+    timezone: str = Field(default="Asia/Kolkata", min_length=1, max_length=100)
 
     @field_validator("timezone")
     @classmethod
@@ -28,34 +32,15 @@ class BusinessCreate(BaseModel):
         return value
 
 
-class QueueCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
+class QueueCreate(NamedRecord):
     default_service_minutes: int = Field(default=5, ge=1, le=120)
     arrival_buffer_minutes: int = Field(default=5, ge=0, le=60)
     flexturn_enabled: bool = False
 
-    @field_validator("name", mode="before")
-    @classmethod
-    def trim_name(cls, value: object) -> object:
-        if isinstance(value, str):
-            value = value.strip()
-            if not value:
-                raise ValueError("Name must contain at least one non-space character.")
-        return value
 
-
-class BusinessUpdate(BaseModel):
+class BusinessUpdate(NamedRecord):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     timezone: str | None = Field(default=None, min_length=1, max_length=100)
-
-    @field_validator("name", mode="before")
-    @classmethod
-    def trim_name(cls, value: object) -> object:
-        if isinstance(value, str):
-            value = value.strip()
-            if not value:
-                raise ValueError("Name must contain at least one non-space character.")
-        return value
 
     @field_validator("timezone")
     @classmethod
@@ -104,3 +89,22 @@ class QueueView(BaseModel):
     flexturn_enabled: bool
     queue_version: int
     created_at: datetime
+
+
+class Intake(BaseModel):
+    action: Literal["open", "pause", "resume", "close"]
+
+
+class Transition(BaseModel):
+    action: Literal["start_service", "complete", "mark_missed", "recall", "cancel"]
+
+
+class Decision(BaseModel):
+    decision: Literal["approve", "decline"]
+
+
+class SettingsPatch(BaseModel):
+    name: str | None = Field(None, max_length=80)
+    default_service_minutes: int | None = Field(None, ge=1, le=120)
+    arrival_buffer_minutes: int | None = Field(None, ge=0, le=60)
+    flexturn_enabled: bool | None = None

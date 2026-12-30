@@ -2,14 +2,15 @@
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { DemoPage } from "./DemoPage";
-import { DevelopmentPage } from "./DevelopmentPage";
 import { LandingPage } from "./LandingPage";
-
 import { SiteLayout } from "./SiteLayout";
 import { SessionProvider } from "./auth/SessionContext";
 import { ActionLink } from "./ui";
 import "./styles.css";
 
+const DevelopmentPage = lazy(() =>
+  import("./DevelopmentPage").then((module) => ({ default: module.DevelopmentPage })),
+);
 const RequireOwner = lazy(() =>
   import("./auth/RequireOwner").then((module) => ({ default: module.RequireOwner })),
 );
@@ -18,10 +19,10 @@ const AuthPage = lazy(() =>
   import("./PortalPages").then((module) => ({ default: module.AuthPage })),
 );
 const CustomerJoinPage = lazy(() =>
-  import("./PortalPages").then((module) => ({ default: module.CustomerJoinPage })),
+  import("./LiveQueue").then((module) => ({ default: module.CustomerJoinPage })),
 );
 const CustomerTicketPage = lazy(() =>
-  import("./PortalPages").then((module) => ({ default: module.CustomerTicketPage })),
+  import("./SamplePages").then((module) => ({ default: module.CustomerTicketPage })),
 );
 const LegalPage = lazy(() =>
   import("./PortalPages").then((module) => ({ default: module.LegalPage })),
@@ -33,7 +34,7 @@ const PortalShell = lazy(() =>
   import("./PortalPages").then((module) => ({ default: module.PortalShell })),
 );
 const QueueCastPage = lazy(() =>
-  import("./PortalPages").then((module) => ({ default: module.QueueCastPage })),
+  import("./LiveQueue").then((module) => ({ default: module.QueueCastPage })),
 );
 const SettingsPage = lazy(() =>
   import("./PortalPages").then((module) => ({ default: module.SettingsPage })),

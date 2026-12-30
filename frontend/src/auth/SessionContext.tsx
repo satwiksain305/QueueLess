@@ -9,7 +9,6 @@ type SessionContextValue = {
   ready: boolean;
   session: Session | null;
   owner: OwnerSession | null;
-  ownerError: string;
   loadOwner: (session: Session, signal?: AbortSignal) => Promise<OwnerSession>;
   signOut: () => Promise<void>;
 };
@@ -19,7 +18,6 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [owner, setOwner] = useState<OwnerSession | null>(null);
-  const [ownerError, setOwnerError] = useState("");
   const { pathname } = useLocation();
   const requiresAuth = /^\/(login|register|app)(\/|$)/.test(pathname);
   const [started, setStarted] = useState(requiresAuth);
@@ -42,7 +40,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
           setSession(nextSession);
           if (!nextSession) setOwner(null);
-          setOwnerError("");
           setReady(true);
         });
         unsubscribe = () => data.subscription.unsubscribe();
@@ -62,7 +59,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const result = await getOwnerSession(nextSession, signal);
     if (signal?.aborted) return result;
     setOwner(result);
-    setOwnerError("");
     return result;
   }, []);
 
@@ -81,11 +77,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       ready,
       session,
       owner,
-      ownerError,
       loadOwner,
       signOut,
     }),
-    [client, ready, session, owner, ownerError, loadOwner],
+    [client, ready, session, owner, loadOwner],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

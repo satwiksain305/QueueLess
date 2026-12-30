@@ -4,7 +4,7 @@
 
 QueueLess is a responsive virtual queue website for businesses and their customers, with India as the initial market. Customers scan a QR code or open a link, join from their browser, and follow their turn without creating an account. Businesses create and run queues and can show the current token on a public display.
 
-**Project status** · Phase 7 deployment preparation and local verification. Hosted Supabase and the real-device pilot are release gates.
+**Project status** · Phase 7.5 refactoring and local verification. Hosted Supabase and the real-device pilot are release gates.
 
 | Feature | What it does |
 | --- | --- |
@@ -87,7 +87,11 @@ Open [the landing page](http://127.0.0.1:5173/) or [the standalone demo](http://
 | `frontend/src/main.tsx` and `frontend/src/SiteLayout.tsx` | Register the routes and provide shared navigation and footer. |
 | `frontend/src/styles.css`, `frontend/src/ui.tsx`, and `frontend/src/theme.tsx` | Define design tokens, reusable controls, and the horizontal theme switch with light mode as the default. |
 | `frontend/src/demo/` | Shares the same simulated queue rules between customer and business views. State lives in page memory and resetting or reloading returns to the sample. |
-| `frontend/src/PortalPages.tsx` | Business account, onboarding, settings and legal pages, plus isolated sample customer routes. |
+| `frontend/src/PortalPages.tsx`, `PortalFrame.tsx` | Business account, onboarding, settings, legal pages and shared page layout. |
+| `frontend/src/SamplePages.tsx` | Browser-only sample tickets and displays, loaded on demand. |
+| `frontend/src/LiveQueue.tsx`, `OwnerQueues.tsx`, `SnapshotFeedback.tsx` | Live customer and business screens share loading, stale data and error feedback. |
+| `frontend/src/api/useSnapshot.ts` | Schedules a single read at a time, isolates snapshots by session and path, and respects retry delays. |
+| `backend/app/queue_engine.py`, `backend/app/api/queues.py` | The API checks access and controls transactions. The engine allocates tokens under the queue lock and calculates position, Pulse and arrival guidance. |
 | `frontend/src/services/prototype.ts` | Sample queue state used by the legacy sample customer and display routes. Live queues use FastAPI. |
 | `frontend/src/DevelopmentPage.tsx` | Shows the API connection status and lets you retry. |
 | `frontend/src/api/health.ts` | Sends the HTTP request and checks the returned JSON. |
@@ -154,6 +158,28 @@ Use the [deployment runbook](docs/DEPLOYMENT.md) for the Vercel and Render manif
 
 Browser fixtures test the UI and API contracts. Hosted registration, provider Auth, concurrency, RLS, cross-tenant checks and physical QR scanning must pass on a dedicated approved setup. Check the deployed HTTPS, CSP and SPA behaviour before inviting users. The liveness endpoint checks the API process.
 
+## Run the local showcase
+
+From `frontend`, install the visible browser once with `npx.cmd playwright install chromium --no-shell`. Then run this in PowerShell.
+
+```powershell
+$env:QUEUELESS_SHOWCASE = '1'
+try { npm.cmd run test:e2e -- live-integration.spec.ts --grep 'owner, two customers' --headed }
+finally { Remove-Item Env:QUEUELESS_SHOWCASE }
+```
+
+Playwright opens an owner queue, two customer tickets and QueueCast in separate browser sessions, then pauses with the screens open. On the first ticket, select **Request a later turn**, then approve it in the owner window. Call the next ticket, start service and complete it. Switch to the customer and QueueCast windows to see their updates. Resume the Playwright Inspector to close the session.
+
+The showcase uses sample data held by the browser test fixture. It exercises the app screens without hosted database migrations. Its QR and links target the local test server, so use the customer windows that the showcase opens. The public landing simulation is still available at `/demo`.
+
 ### Phase 7 local performance baseline
 
 Lighthouse 12.8.2 on the local Windows laptop served the production landing build from a plain static server. The final simulated mobile run scored 85 for performance and 100 for accessibility, with 3.3 s LCP and 170 ms Total Blocking Time. The performance score remains below the target of 90. The static server did not model production compression or caching. These scores apply only to the landing page and do not replace manual accessibility testing. Initial production landing assets measured approximately 96.11 kB gzip for JavaScript and 7.20 kB gzip for CSS. The portal stylesheet, queue tools and QR encoder load on demand.
+
+### Phase 7.5 local verification
+
+The pre-refactor snapshot includes the local showcase. Vite reported 96.23 kB of initial JavaScript before the split and 95.67 kB afterward, both compressed. Across all routes, compressing each generated JavaScript file separately yielded 182,620 and 184,069 bytes respectively. CSS stayed at 10,358 bytes. The additional chunks allow customers to load live screens independently of sample pages and business authentication.
+
+The simulated mobile Lighthouse 12.8.2 run on the local static build scored 89 for performance and 100 for accessibility, with 3.06 s LCP and 49 ms Total Blocking Time. This single run remains below the performance target of 90. Check the deployed site and real devices during the pilot.
+
+Pytest passed 40 tests with one hosted test skipped. Vitest passed 11 and Playwright passed 12. The browser suite uses local fixtures. The PostgreSQL query test compiles the statement and checks its parameters. Actual query timing, hosted Auth, permissions and concurrent transactions require the dedicated test project.

@@ -85,3 +85,9 @@ Phase 0 is the documentation checkpoint. Days 1–7 start after maintainer appro
 **Priority** · Review trust boundaries, harden the API and browser configuration, prepare deployment manifests and measure the production landing bundle.
 
 **Acceptance** · Local builds, security regressions and browser fixtures pass. Before a pilot, run the hosted test matrix, scan the QR with a phone, verify CSP and CORS on deployed domains, and complete the pilot checklist.
+
+## Phase 7.5 · Refactoring and optimisation
+
+**Priority** · Isolate sample routes, share snapshot feedback, consolidate queue calculations and reduce repeated reads. Preserve the existing API, schema and transaction boundaries.
+
+**Acceptance** · Run the local suites and compare compressed assets against the pre-refactor build. Verify retry delays, token allocation and queue position. Record gaps in hosted verification before the pilot.

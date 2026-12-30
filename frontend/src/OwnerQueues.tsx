@@ -12,21 +12,11 @@ import type {
 } from "./api/owner";
 import { useSnapshot } from "./api/useSnapshot";
 import { useSession } from "./auth/SessionContext";
+import { SnapshotFeedback as Feedback } from "./SnapshotFeedback";
 import { ActionLink, Button, Card } from "./ui";
 
 function useCredential() {
   return useSession().session?.access_token;
-}
-
-function Feedback({ error, hasData }: { error: string; hasData: boolean }) {
-  if (error)
-    return (
-      <p role="alert">
-        {hasData ? "Updates may be stale. " : ""}
-        {error}
-      </p>
-    );
-  return hasData ? null : <p role="status">Loading…</p>;
 }
 
 function Heading({ title, children }: { title: string; children?: ReactNode }) {
@@ -235,8 +225,7 @@ export function QueueConfigPage() {
   return (
     <>
       <Heading title="Queue settings" />
-      <Feedback error={error} hasData={Boolean(data)} />
-      {error && <Button onClick={refresh}>Retry</Button>}
+      <Feedback error={error} hasData={Boolean(data)} refresh={refresh} />
       {data && (
         <QueueForm
           key={queueId}
@@ -312,8 +301,8 @@ export function QueueManagePage() {
   const command = useCommand();
   const disabled = command.busy || Boolean(error);
   async function act(suffix: string, body?: unknown) {
-    if (await command.run(path + suffix, body)) refresh();
-    else if (!command.busy) refresh();
+    await command.run(path + suffix, body);
+    refresh();
   }
   const transition = (ticket: ServiceTicket, action: string) =>
     void act("/tickets/" + ticket.ticket_id + "/transition", { action });

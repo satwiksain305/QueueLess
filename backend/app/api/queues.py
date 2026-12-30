@@ -1,19 +1,18 @@
 import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.schemas import QueueCreate
+from app.api.schemas import Decision, Intake, QueueCreate, SettingsPatch, Transition
 from app.db.models import (
     Business,
     CustomerSession,
@@ -26,12 +25,13 @@ from app.db.models import (
 from app.db.session import get_db, get_owner_db
 from app.queue_engine import (
     ACTIVE,
+    allocation_for_join,
     conflict,
-    estimate,
     event,
     flex,
     move_to_tail,
     slot,
+    ticket_guidance,
     transition,
     waiting,
 )
@@ -191,25 +191,6 @@ def ticket_view(ticket, request):
     )
 
 
-class Intake(BaseModel):
-    action: Literal["open", "pause", "resume", "close"]
-
-
-class Transition(BaseModel):
-    action: Literal["start_service", "complete", "mark_missed", "recall", "cancel"]
-
-
-class Decision(BaseModel):
-    decision: Literal["approve", "decline"]
-
-
-class SettingsPatch(BaseModel):
-    name: str | None = Field(None, max_length=80)
-    default_service_minutes: int | None = Field(None, ge=1, le=120)
-    arrival_buffer_minutes: int | None = Field(None, ge=0, le=60)
-    flexturn_enabled: bool | None = None
-
-
 @router.post("/public/customer-session", status_code=201)
 def bootstrap(db: DB):
     raw, digest = issue_customer_credential()
@@ -259,22 +240,7 @@ def join(join_code: str, db: DB, key: Key, response: Response, authorization: Cr
         return result(receipt, queue, response, existing)
     if queue.intake_status != "open":
         conflict(f"queue_{queue.intake_status}")
-    active_count = db.scalar(
-        select(func.count())
-        .select_from(Ticket)
-        .where(Ticket.queue_id == queue.id, Ticket.status.in_(ACTIVE))
-    )
-    if active_count >= 200:
-        conflict("queue_full")
-    ticket = Ticket(
-        queue_id=queue.id,
-        customer_session_id=customer.id,
-        token_number=queue.next_token,
-        joined_at=now(),
-        status="waiting",
-    )
-    queue.next_token += 1
-    move_to_tail(queue, ticket)
+    ticket = allocation_for_join(db, queue, customer.id, now())
     customer.expires_at = now() + timedelta(days=7)
     db.add(ticket)
     db.flush()
@@ -286,44 +252,7 @@ def join(join_code: str, db: DB, key: Key, response: Response, authorization: Cr
 def ticket_snapshot(ticket_id: UUID, db: DB, authorization: Credential = None):
     queue, ticket = private_ticket(db, identity(db, authorization), ticket_id)
     instant = now()
-    ahead = None
-    if ticket.status == "waiting":
-        ahead = db.scalar(
-            select(func.count())
-            .select_from(Ticket)
-            .where(
-                Ticket.queue_id == queue.id,
-                Ticket.status == "waiting",
-                Ticket.service_position < ticket.service_position,
-            )
-        )
-    samples = db.execute(
-        select(Ticket.ended_at, Ticket.service_started_at)
-        .where(
-            Ticket.queue_id == queue.id,
-            Ticket.status == "completed",
-            Ticket.ended_at >= instant - timedelta(days=7),
-        )
-        .order_by(Ticket.ended_at.desc(), Ticket.id)
-        .limit(10)
-    ).all()
-    oldest = db.scalar(
-        select(func.min(Ticket.joined_at)).where(
-            Ticket.queue_id == queue.id, Ticket.status == "waiting"
-        )
-    )
-    active = slot(db, queue)
-    pulse, smart = estimate(
-        instant,
-        ahead,
-        active,
-        oldest,
-        queue.slot_freed_at,
-        [(end - start).total_seconds() for end, start in samples],
-        queue.default_service_minutes * 60,
-        queue.arrival_buffer_minutes * 60,
-        queue.intake_status,
-    )
+    ahead, active, pulse, smart = ticket_guidance(db, queue, ticket, instant)
     context(db, "public_business_id", queue.business_id)
     business = require(db.get(Business, queue.business_id))
     return {

@@ -1,16 +1,50 @@
 ﻿import { expect, test } from "@playwright/test";
 import type { BrowserContext, Route } from "@playwright/test";
 
+test("a pending refresh respects the server retry delay", async ({ page }) => {
+  await page.clock.install();
+  let reads = 0;
+  let throttle = false;
+  let release!: () => void;
+  const firstRead = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v1/public/queues/joincode12345678", async (route) => {
+    if (throttle && ++reads === 1) {
+      await firstRead;
+      await route.fulfill({ status: 429, headers: { "Retry-After": "20" } });
+    } else {
+      await route.fulfill({
+        json: { queue_name: "Cafe", business_name: "Shop", intake_status: "open" },
+      });
+    }
+  });
+  await page.goto("/q/joincode12345678");
+  await expect(page.getByRole("heading", { name: "Cafe" })).toBeVisible();
+  throttle = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => reads).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  release();
+  await expect(page.getByRole("alert")).toContainText("Too many requests");
+  await page.clock.fastForward(10000);
+  expect(reads).toBe(1);
+  await page.clock.fastForward(11000);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(reads).toBe(2);
+});
+
 test("owner, two customers and QueueCast share a queue through the API contract", async ({
   browser,
   baseURL,
 }) => {
-  test.setTimeout(90000);
+  const showcase = process.env.QUEUELESS_SHOWCASE === "1";
+  test.setTimeout(showcase ? 0 : 90000);
   const joinCode = "joincode12345678";
   const castCode = "castcode12345678";
   const queueId = "queue-1";
   const settings = {
-    name: "Integration café",
+    name: showcase ? "Showcase café (sample data)" : "Integration café",
     default_service_minutes: 5,
     arrival_buffer_minutes: 5,
     flexturn_enabled: true,
@@ -44,6 +78,7 @@ test("owner, two customers and QueueCast share a queue through the API contract"
         queue_name: settings.name,
         intake_status: intake,
         current_token: active()?.token ?? null,
+        stage: active()?.status ?? "idle",
         upcoming_tokens: waiting().map((ticket) => ticket.token),
       });
     }
@@ -68,11 +103,15 @@ test("owner, two customers and QueueCast share a queue through the API contract"
         (item) => item.ticket_id === path.split("/")[2] && item.credential === supplied,
       );
       if (!ticket) return reply({}, 404);
-      if (method === "POST") ticket.flexturn = { request_id: "request-1", status: "pending" };
+      if (method === "POST" && path.endsWith("/flexturn")) {
+        ticket.flexturn = { request_id: ticket.ticket_id + "-request", status: "pending" };
+      }
+      if (method === "POST" && path.endsWith("/cancel")) ticket.status = "cancelled";
       return reply({
         token: ticket.token,
         status: ticket.status,
         queue_name: settings.name,
+        join_path: links.join_path,
         flexturn: ticket.flexturn,
         flexturn_enabled: true,
         people_ahead: Math.max(0, waiting().indexOf(ticket)),
@@ -85,7 +124,11 @@ test("owner, two customers and QueueCast share a queue through the API contract"
     if (path === "/auth/session")
       return reply({
         owner: { id: "owner-1", email: "test@example.test" },
-        business: { id: "business-1", name: "Café", timezone: "Asia/Kolkata" },
+        business: {
+          id: "business-1",
+          name: showcase ? "Showcase (sample data)" : "Café",
+          timezone: "Asia/Kolkata",
+        },
       });
     if (path === "/analytics")
       return reply({
@@ -116,19 +159,36 @@ test("owner, two customers and QueueCast share a queue through the API contract"
       });
     expect(route.request().headers()["idempotency-key"]).toBeTruthy();
     if (path.endsWith("/intake"))
-      intake = { open: "open", resume: "open", pause: "paused" }[
-        route.request().postDataJSON().action as "open" | "resume" | "pause"
+      intake = { open: "open", resume: "open", pause: "paused", close: "closed" }[
+        route.request().postDataJSON().action as "open" | "resume" | "pause" | "close"
       ];
     if (path.endsWith("/call-next")) waiting()[0].status = "called";
     if (path.endsWith("/decision")) {
-      const index = tickets.findIndex((ticket) => ticket.flexturn?.status === "pending");
-      const [ticket] = tickets.splice(index, 1);
-      ticket.flexturn!.status = "approved";
-      tickets.push(ticket);
+      const index = tickets.findIndex(
+        (ticket) => ticket.flexturn?.request_id === path.split("/").at(-2),
+      );
+      const ticket = tickets[index];
+      if (ticket?.flexturn) {
+        const approved = route.request().postDataJSON().decision === "approve";
+        ticket.flexturn.status = approved ? "approved" : "declined";
+        if (approved) tickets.push(...tickets.splice(index, 1));
+      }
     }
-    if (path.endsWith("/transition"))
-      active()!.status =
-        route.request().postDataJSON().action === "complete" ? "completed" : "in_service";
+    if (path.endsWith("/transition")) {
+      const ticket = tickets.find((item) => item.ticket_id === path.split("/").at(-2));
+      const action = route.request().postDataJSON().action;
+      if (ticket)
+        ticket.status =
+          (
+            {
+              start_service: "in_service",
+              complete: "completed",
+              mark_missed: "missed",
+              recall: "waiting",
+              cancel: "cancelled",
+            } as Record<string, string>
+          )[action] ?? ticket.status;
+    }
     return reply({ queue_id: queueId });
   }
 
@@ -166,9 +226,26 @@ test("owner, two customers and QueueCast share a queue through the API contract"
     );
 
     const customerOne = await (await newSession()).newPage();
+    await customerOne.setViewportSize({ width: 320, height: 740 });
     await customerOne.goto(links.join_path);
     await customerOne.getByRole("button", { name: "Join or resume ticket" }).click();
     await expect(customerOne.getByText("Token 001")).toBeVisible();
+    expect(
+      await customerOne.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    if (showcase) {
+      const customerTwo = await (await newSession()).newPage();
+      await customerTwo.goto(links.join_path);
+      await customerTwo.getByRole("button", { name: "Join or resume ticket" }).click();
+      await expect(customerTwo.getByText("Token 002")).toBeVisible();
+      const display = await (await newSession()).newPage();
+      await display.goto(links.cast_path);
+      await expect(display.getByRole("heading", { name: "Upcoming" })).toBeVisible();
+      await owner.bringToFront();
+      console.log("Showcase ready: owner queue, two customer tickets and QueueCast are open.");
+      await owner.pause();
+      return;
+    }
     await customerOne.getByRole("button", { name: "Request a later turn" }).click();
     await expect(owner.getByRole("button", { name: "Approve FlexTurn" })).toBeVisible({
       timeout: 12000,
@@ -176,8 +253,8 @@ test("owner, two customers and QueueCast share a queue through the API contract"
     await owner.getByRole("button", { name: "Pause queue" }).click();
     const customerTwo = await (await newSession()).newPage();
     await customerTwo.goto(links.join_path);
-    await customerTwo.getByRole("button", { name: "Resume existing ticket" }).click();
-    await expect(customerTwo.getByRole("alert")).toContainText("This queue is paused");
+    await expect(customerTwo.getByRole("status")).toContainText("This queue is paused");
+    await expect(customerTwo.getByRole("button", { name: /ticket/i })).toHaveCount(0);
     await owner.getByRole("button", { name: "Resume queue" }).click();
     await customerTwo
       .getByRole("button", { name: "Join or resume ticket" })
