@@ -1,83 +1,150 @@
 # QueueLess
 
-**Less waiting. More living.**
+**Keep your place in line. Get your time back.**
 
-[Try the registration-free demo](https://queueless-staging.vercel.app/demo) · [Live staging site](https://queueless-staging.vercel.app/) · [Business sign-in](https://queueless-staging.vercel.app/login)
+QueueLess lets customers join a queue from their phone, step away and see when to return. A café, clinic or service desk can run the line from one dashboard. Customers scan a QR code or open a link to get a ticket in their browser. They need neither an app nor an account.
 
-Customers waiting in a physical line have to stay nearby to keep their place. QueueLess lets them step away and follow their turn on a phone. Staff manage a single service counter per queue and call tokens on a shared display.
+[Try the interactive demo](https://queueless-staging.vercel.app/demo) · [Visit the live site](https://queueless-staging.vercel.app/) · [Business sign-in](https://queueless-staging.vercel.app/login)
 
-**Status** · Deployed, functional MVP. Feature development is frozen pending real-device and account-isolation checks.
+QueueLess is a working MVP deployed to staging for one service counter per queue. The demo uses sample data in your browser. Business queues use a hosted database.
 
-![Business dashboard with an open sample café queue](docs/screenshots/dashboard.jpg)
+## Installation
 
-## Features
+### Run the demo locally
 
-| Feature | What it does |
-| --- | --- |
-| Zero Install | Lets customers join from a QR code or browser link. |
-| Smart Arrival | Suggests when to arrive based on queue movement and an early-arrival buffer. |
-| Queue Pulse | Shows turn progress, delays and connection status. |
-| QueueCast | Displays the current token on a public screen. |
-| FlexTurn | Lets a customer ask to move to the back, subject to business approval. |
+1. Install [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/) 22.12 or newer on a supported LTS release. Node includes npm, which installs the frontend packages.
+2. Open a terminal and clone the project.
 
-In the demo, join as a customer, switch to Business and advance the queue. Reset to start over. The simulation stays in browser memory and cannot change live queues.
+   ```sh
+   git clone https://github.com/satwiksain305/QueueLess.git
+   cd QueueLess/frontend
+   ```
 
-## How it works
+3. Install the locked dependencies and start Vite, the local web server.
 
-| Layer | Implementation |
-| --- | --- |
-| Browser | React, TypeScript, Vite, Tailwind CSS, React Router and Lucide on Vercel. Hooks and Context manage screen state. |
-| API | Python and FastAPI on Render. One application handles owner actions, guest tickets and public displays. |
-| Storage | Supabase PostgreSQL, SQLAlchemy and Psycopg. Alembic versions the schema. |
+   ```sh
+   npm ci
+   npm run dev
+   ```
 
-- **Ownership.** Supabase Auth handles passwords. FastAPI verifies owner tokens and checks business ownership. Row-level security protects the private application schema.
-- **Tickets.** One owner can run a business with multiple queues. Each ticket belongs to a queue and is linked to a guest session. A random credential grants access. The public token number cannot unlock a ticket.
-- **Concurrency.** A transaction locks the queue row before allocating a token. Unique constraints prevent duplicates. Idempotency keys identify retries. Only one ticket can be called or in service per queue.
-- **Fairness.** Service position determines first-in, first-out order. An approved FlexTurn moves a ticket behind everyone waiting while keeping its number. Queue events record changes.
-- **Updates.** Ticket pages poll every four seconds, or 2.5 seconds near the front. Hidden tabs pause scheduled polling. Keep the ticket open for turn alerts.
+4. Open [the local demo](http://127.0.0.1:5173/demo). Press **Ctrl+C** in the terminal to stop the server. On Windows PowerShell, use `npm.cmd` if PowerShell blocks the npm script.
 
-[Architecture diagram](docs/ARCHITECTURE.md#request-flow) · [Database design](docs/DATABASE.md) · [API](docs/API.md) · [Security review](SECURITY.md)
+### Run the full app on Windows
 
-## Screenshots
+1. Install [Python 3.13](https://www.python.org/downloads/) with the Windows Python launcher. Use an authorised Supabase development project for authentication and PostgreSQL.
+2. Open a second PowerShell terminal in the repository root. Create an isolated Python environment and install the backend packages.
 
-Local Playwright showcase with simulated data. Analytics values illustrate the interface only.
+   ```powershell
+   Set-Location .\backend
+   py -3.13 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+   ```
 
-| Landing page | QueueCast |
-| --- | --- |
-| ![Interactive landing page](docs/screenshots/landing.jpg) | ![Public display with upcoming tokens](docs/screenshots/queuecast.jpg) |
+3. Create local configuration files. These commands preserve existing settings.
 
-[Mobile ticket](docs/screenshots/ticket.jpg) · [Analytics](docs/screenshots/analytics.jpg)
+   ```powershell
+   if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+   if (-not (Test-Path ..\frontend\.env)) { Copy-Item ..\frontend\.env.example ..\frontend\.env }
+   ```
 
-## Run locally
+4. Add the Supabase project URL and publishable key to both files using the names in each template. Leave `VITE_QUEUELESS_API_ORIGIN` empty so Vite forwards local API requests to FastAPI. Add `http://127.0.0.1:5173/login` to the Supabase Auth redirect list.
+5. Follow the [Supabase setup guide](docs/DEVELOPMENT.md#connect-a-development-supabase-project) to download the database certificate and configure separate runtime and migration connections. Keep database credentials in `backend/.env` only. For a new database, confirm the target and approval before applying the [Alembic migrations](docs/DEPLOYMENT.md#1-supabase).
+6. Start FastAPI from `backend`.
 
-Use Node.js 22.12 or newer on an LTS line. From the repository root in PowerShell, start the demo.
+   ```powershell
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --reload-dir app --host 127.0.0.1 --port 8000
+   ```
+
+7. Restart the frontend with `npm run dev` so it reads the new settings. Check [API health](http://127.0.0.1:8000/api/health), then [sign in locally](http://127.0.0.1:5173/login) and open the dashboard to verify database access.
+
+## Key features
+
+- **Zero Install** gives customers a browser ticket from a QR code or shared link.
+- **Smart Arrival** suggests when to return based on the line, service pace and a buffer for arriving early.
+- **Queue Pulse** shows whether the line is moving steadily, speeding up or running behind.
+- **FlexTurn** lets a customer ask once for a later turn. If staff approve, the customer keeps their number and moves behind everyone waiting.
+- **QueueCast** shows the current and upcoming tokens on a shared screen without exposing private ticket details.
+
+Staff can pause new arrivals, call the next customer, recall a missed turn and review waiting times, service duration and completion rates.
+
+## Usage examples
+
+### Try both sides of a queue
+
+1. Open the [demo](https://queueless-staging.vercel.app/demo), select **Customer** and choose **Join queue**.
+2. Switch to **Business** and select **Advance queue**.
+3. Return to **Customer** to see the updated position. Choose **Reset** to start over.
+
+### Run a café queue
+
+A café owner creates a queue, opens it and shares its QR code. A customer joins from a phone and sees one person ahead. While the customer steps away, staff call the next token and start service. The customer keeps the ticket tab open for updates and the turn alert.
+
+![Business dashboard showing an open sample café queue](docs/screenshots/dashboard.jpg)
+
+[Landing page](docs/screenshots/landing.jpg) · [Mobile ticket](docs/screenshots/ticket.jpg) · [QueueCast](docs/screenshots/queuecast.jpg) · [Analytics](docs/screenshots/analytics.jpg)
+
+Screenshots use simulated data from the local Playwright showcase.
+
+## API reference
+
+The local API runs at `http://127.0.0.1:8000`. Product routes use `/api/v1`. Send JSON with `Content-Type: application/json` for requests with a body. The [full API reference](docs/API.md) covers request fields, responses, errors and polling.
+
+| Endpoint | Access | Result |
+| --- | --- | --- |
+| `GET /api/health` | Public | API process status |
+| `GET /api/v1/public/queues/{join_code}` | Public | Business name, queue name and intake status |
+| `GET /api/v1/public/cast/{cast_code}` | Public | Current and upcoming tokens |
+| `POST /api/v1/public/customer-session` | Public | Private guest credential and expiry |
+| `POST /api/v1/public/queues/{join_code}/join` | Guest + key | New or existing ticket |
+| `GET /api/v1/tickets/{ticket_id}` | Ticket owner | Position, wait estimate and status |
+| `POST /api/v1/tickets/{ticket_id}/flexturn` | Ticket owner + key | Request a later turn |
+| `GET /api/v1/queues` | Business owner | Owned queues |
+| `POST /api/v1/queues` | Business owner + key | Create a closed queue |
+| `POST /api/v1/queues/{queue_id}/call-next` | Business owner + key | Call the next waiting ticket |
+
+**Authentication.** Send `Authorization: Bearer <token>` with the Supabase access token for business operations or the guest credential for customer operations. Keep credentials private. A display number alone grants no access.
+
+**Safe retries.** Routes marked **key** require an `Idempotency-Key` header containing a UUID. Reuse the same key and body when retrying a request so a lost response cannot create a second ticket.
+
+### Example request and response
+
+Run this in PowerShell with FastAPI running. The health check needs no credentials.
 
 ```powershell
-Set-Location .\frontend
-npm.cmd ci
-npm.cmd run dev
+curl.exe http://127.0.0.1:8000/api/health
 ```
 
-Open the [local demo](http://127.0.0.1:5173/demo). For live workflows, follow [Windows setup and test commands](docs/DEVELOPMENT.md) to start FastAPI with Python 3.13 and configure Supabase. Keep database credentials on the backend.
+HTTP 200
 
-## Verification
+```json
+{"status":"ok"}
+```
 
-| Check | Latest recorded result |
-| --- | --- |
-| Pytest | 41 passed including hosted PostgreSQL integration |
-| Vitest and Playwright | 11 unit and 13 browser tests passed |
-| Landing page | Seven widths from 320 to 1920 px checked for horizontal overflow |
-| Mobile Lighthouse on staging | Performance 94, 99, 95 (median **95**). Accessibility **100** on all three runs. |
-| Style and layout work | 1,807 ms in the pre-fix run to 610 ms post-release median |
+For a guest joining an open queue, send `{}` to the join endpoint with the guest credential and a fresh key. A new ticket returns HTTP 201 with a receipt like this sample.
 
-These are lab measurements. The [release record](docs/DEPLOYMENT.md) includes timing details and rollback instructions. Final stabilisation added no dependencies or hosting costs.
+```json
+{
+  "queue_id": "11111111-1111-4111-8111-111111111111",
+  "queue_version": 3,
+  "ticket_id": "22222222-2222-4222-8222-222222222222",
+  "token": "002",
+  "status": "waiting"
+}
+```
 
-## Known limits
+## How QueueLess works
 
-Render's free service can sleep, delaying initial requests. The original QueueCast timeout remains unexplained. Later checks passed. Physical QR scanning and isolation between two real owners remain on the [pilot checklist](docs/PILOT.md).
+React, TypeScript, Vite and Tailwind CSS power the frontend on Vercel. FastAPI runs on Render. Supabase Auth handles passwords. FastAPI verifies owner identity and checks business ownership. PostgreSQL protects the private application tables with row-level security.
 
-## Repository guide
+SQLAlchemy locks the queue row during ticket allocation so simultaneous joins take turns. Unique constraints prevent duplicate numbers. The queue serves customers in order of position, which can change after a FlexTurn. Alembic tracks schema changes.
 
-- [Frontend](frontend/src) · [Backend](backend/app) · [Database migrations](backend/migrations)
-- [Product](docs/PRD.md) · [Design](docs/DESIGN.md) · [Project status](docs/ROADMAP.md)
-- [Interview guide](docs/INTERVIEW.md) · [Résumé bullets, demo and screenshot checklist](docs/PORTFOLIO.md) · [Contributor instructions](AGENTS.md)
+[Architecture diagram](docs/ARCHITECTURE.md#request-flow) · [Database design](docs/DATABASE.md) · [Security review](SECURITY.md)
+
+## Verification and limits
+
+- **Latest recorded tests** include 41 passing backend tests with hosted PostgreSQL integration, 11 frontend unit tests and 13 browser tests. [Run the checks](docs/DEVELOPMENT.md#run-checks)
+- **Mobile Lighthouse** recorded a median performance score of 95 and accessibility of 100 across three staging runs. Style and layout work fell from 1,807 ms in the baseline to a 610 ms median. The landing page passed overflow checks at seven widths from 320 to 1920 px. [Release measurements](docs/DEPLOYMENT.md)
+- **Live updates** depend on periodic requests. Visible tickets refresh every four seconds, or 2.5 seconds near the front. Hidden tabs pause scheduled updates.
+- **Pilot checks** still include physical QR scans and isolation between two real business accounts. Render's free service can take time to wake up. The original intermittent QueueCast timeout remains unexplained. [Pilot checklist](docs/PILOT.md)
+
+[Project status](docs/ROADMAP.md) · [Contributor guide](AGENTS.md) · [Interview guide](docs/INTERVIEW.md) · [Portfolio and demo script](docs/PORTFOLIO.md)

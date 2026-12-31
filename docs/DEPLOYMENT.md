@@ -5,7 +5,7 @@ Deploy only after the maintainer authorizes the target projects. Use separate Su
 ## 1. Supabase
 
 1. In an approved test project, obtain the project URL and publishable key from the dashboard. Use asymmetric Auth signing keys and enable email confirmation. Set the Site URL to your exact Vercel HTTPS origin and the Auth redirect URL to that origin plus /login. Explicitly add any local development callback you need. Avoid wildcard production redirects.
-2. Keep the queueless schema out of Data API exposed schemas and disable Data API if unused. Create the restricted runtime role before applying the migrations. Follow the role setup in the README. Use separate runtime and migration credentials.
+2. Keep the queueless schema out of Data API exposed schemas and disable Data API if unused. Create the restricted runtime role before applying the migrations. Use separate runtime and migration credentials. [Runtime role setup](DEVELOPMENT.md#connect-a-development-supabase-project)
 3. Download the project database CA. Use direct PostgreSQL where IPv6 is reachable or the session pooler on port 5432 for IPv4. The app uses up to two connections per process. Account for migration connections and other workloads before raising the number of workers. [Supabase pool limits](https://supabase.com/docs/guides/database/connecting-to-postgres/pooling-and-limits)
 4. In a local backend .env, set QUEUELESS_MIGRATION_DATABASE_URL and QUEUELESS_DATABASE_SSLROOTCERT for the approved test project. Confirm the destination and recovery options. From the repository root:
 
